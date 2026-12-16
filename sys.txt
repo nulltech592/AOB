@@ -1,0 +1,49 @@
+# Run-Slayer.ps1
+# Downloads and executes the Slayer patcher batch script as Administrator.
+# Usage: powershell -ExecutionPolicy Bypass -File .\Run-Slayer.ps1
+
+$ErrorActionPreference = 'Stop'
+
+# --- Config ---
+$SourceUrl   = 'https://raw.githubusercontent.com/nulltech592/AIKE/main/cmd.bat'
+$WorkDir     = Join-Path $env:TEMP 'AIKE'
+$LocalBat    = Join-Path $WorkDir 'cmd.bat'
+
+# --- Admin check ---
+$isAdmin = ([Security.Principal.WindowsPrincipal] `
+    [Security.Principal.WindowsIdentity]::GetCurrent() `
+).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+
+if (-not $isAdmin) {
+    Write-Host '[i] Not elevated. Relaunching as Administrator...'
+    $self = $MyInvocation.MyCommand.Path
+    $argsList = @(
+        '-NoProfile',
+        '-ExecutionPolicy', 'Bypass',
+        '-File', "`"$self`""
+    )
+    Start-Process -FilePath 'powershell.exe' -ArgumentList $argsList -Verb RunAs
+    exit 0
+}
+
+# --- Download ---
+if (-not (Test-Path $WorkDir)) { New-Item -ItemType Directory -Path $WorkDir -Force | Out-Null }
+
+Write-Host "[i] Downloading $SourceUrl"
+try {
+    Invoke-WebRequest -Uri $SourceUrl -OutFile $LocalBat -UseBasicParsing
+} catch {
+    Write-Host "[!] Download failed: $_" -ForegroundColor Red
+    exit 1
+}
+
+if (-not (Test-Path $LocalBat) -or (Get-Item $LocalBat).Length -eq 0) {
+    Write-Host '[!] Downloaded file is missing or empty.' -ForegroundColor Red
+    exit 1
+}
+Write-Host "[+] Saved to $LocalBat ($((Get-Item $LocalBat).Length) bytes)"
+
+# --- Execute ---
+Write-Host '[i] Launching cmd.bat as Administrator...'
+$p = Start-Process -FilePath $LocalBat -WorkingDirectory $WorkDir -Verb RunAs -PassThru -Wait
+Write-Host "[+] Process exited with code $($p.ExitCode)"
